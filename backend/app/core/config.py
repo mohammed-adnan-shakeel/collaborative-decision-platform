@@ -27,6 +27,58 @@ class Settings(BaseSettings):
     otp_pepper: str = Field(..., min_length=8)
     cors_origins: list[str] = Field(default_factory=list)
 
+    # Phase 2: cookies / CSRF
+    frontend_origin: str = "http://localhost:5173"
+    cookie_domain: str | None = None
+    cookie_secure: bool = True
+    refresh_cookie_name: str = "cdap_refresh"
+    csrf_cookie_name: str = "cdap_csrf"
+    csrf_enforced: bool = True
+
+    # Phase 2: OTP / reset
+    otp_ttl_seconds: int = 600
+    otp_max_attempts: int = 5
+    password_reset_ttl_seconds: int = 3600
+
+    # Phase 2: email
+    email_provider: Literal["mailpit", "memory"] = "mailpit"
+    email_from: str = "no-reply@decisions.adnanshakeel.dev"
+    mailpit_host: str = "localhost"
+    mailpit_port: int = 1025
+
+    # Phase 2: turnstile
+    turnstile_enabled: bool = True
+    turnstile_login_required: bool = False
+    turnstile_secret: str = ""
+
+    # Phase 2: google
+    google_enabled: bool = False
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
+
+    # Phase 2: rate limits (per minute)
+    rate_limit_register: int = 5
+    rate_limit_login: int = 5
+    rate_limit_otp: int = 10
+    rate_limit_password_reset: int = 5
+    rate_limit_refresh: int = 20
+
+    # Phase 4: decision policy
+    decision_quota_per_org: int = 300
+    decision_body_max_bytes: int = 20480
+    decision_title_max_chars: int = 500
+    decision_tag_max_chars: int = 50
+    decision_max_tags: int = 20
+
+    # Phase 6: comments
+    comment_body_max_chars: int = 5000
+
+    # Phase 6: public sharing
+    public_slug_bytes: int = 16  # 128 bits → ~22 base64url chars
+
+    # Phase 6: export
+    export_schema_version: str = "cdap.decision.export.v1"
 
 @lru_cache
 def get_settings() -> Settings:

@@ -5,18 +5,28 @@ os.environ.setdefault("CDAP_JWT_SECRET", "test-secret-value")
 os.environ.setdefault("CDAP_OTP_PEPPER", "test-pepper-value")
 os.environ.setdefault("CDAP_ENVIRONMENT", "test")
 os.environ.setdefault("CDAP_LOG_LEVEL", "WARNING")
+os.environ.setdefault("CDAP_TURNSTILE_ENABLED", "false")
+os.environ.setdefault("CDAP_EMAIL_PROVIDER", "memory")
+os.environ.setdefault("CDAP_COOKIE_SECURE", "false")
+os.environ.setdefault("CDAP_FRONTEND_ORIGIN", "http://test")
+os.environ.setdefault("CDAP_GOOGLE_ENABLED", "true")
+os.environ.setdefault("CDAP_GOOGLE_CLIENT_ID", "test-client")
+os.environ.setdefault("CDAP_GOOGLE_CLIENT_SECRET", "test-secret")
+os.environ.setdefault("CDAP_GOOGLE_REDIRECT_URI", "http://test/api/v1/auth/google/callback")
 
 import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.db.session import get_session
 from app.main import create_app
+from app.services.email import service as email_service
+from app.services.email.memory import MemoryEmailProvider
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -28,8 +38,7 @@ def migrated_db():
 
 @pytest_asyncio.fixture(scope="session")
 async def engine(migrated_db):
-    s = get_settings()
-    eng = create_async_engine(s.database_url, poolclass=NullPool)
+    eng = create_async_engine(get_settings().database_url, poolclass=NullPool)
     yield eng
     await eng.dispose()
 
@@ -45,6 +54,13 @@ async def db_session(engine):
         await session.close()
         await trans.rollback()
         await conn.close()
+
+
+@pytest.fixture(autouse=True)
+def emails():
+    provider = MemoryEmailProvider()
+    email_service.set_provider_for_tests(provider)
+    yield provider
 
 
 @pytest_asyncio.fixture
