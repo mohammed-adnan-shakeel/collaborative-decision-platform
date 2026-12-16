@@ -71,8 +71,6 @@ export function DecisionEditorPage() {
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ['decisions', orgId] });
       qc.invalidateQueries({ queryKey: ['decision', orgId, d.id] });
-      toast.show('Saved', 'success');
-      if (!isEdit) navigate(`/app/organizations/${orgId}/decisions/${d.id}`);
     },
     onError: (err) => toast.show((err as Error).message, 'error'),
   });
@@ -105,7 +103,9 @@ export function DecisionEditorPage() {
   }
 
   async function onSubmit(values: FormValues) {
-    await saveDraft.mutateAsync(values);
+    const d = await saveDraft.mutateAsync(values);
+      toast.show('Saved', 'success');
+      if (!isEdit) navigate(`/app/organizations/${orgId}/decisions/${d.id}`);
   }
 
   async function onSubmitAndSubmit(values: FormValues) {

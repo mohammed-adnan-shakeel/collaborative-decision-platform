@@ -18,3 +18,5 @@ api_router.include_router(audit.router)
 api_router.include_router(comments.router)
 api_router.include_router(search.router)
 api_router.include_router(public.router)
+from app.api.v1 import test_helpers
+api_router.include_router(test_helpers.router)

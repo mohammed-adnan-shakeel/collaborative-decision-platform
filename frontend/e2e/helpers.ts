@@ -25,6 +25,42 @@ export async function apiRegisterAndVerify(
   expect(verify.status()).toBe(200);
 }
 
+export async function apiInviteAndAccept(
+  ctx: APIRequestContext,
+  ownerToken: string,
+  orgId: string,
+  inviteeEmail: string,
+  role: 'reviewer' | 'member' | 'viewer',
+  inviteePassword = 'P@ssw0rd!Test',
+): Promise<string> {
+  const invite = await ctx.post(`${API_BASE}/organizations/${orgId}/invitations`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: { email: inviteeEmail, role },
+  });
+  expect(invite.status()).toBe(201);
+
+  const emailRes = await ctx.get(`${API_BASE}/test/last-email?to=${encodeURIComponent(inviteeEmail)}`);
+  expect(emailRes.status(), 'test/last-email missing — set CDAP_EMAIL_PROVIDER=memory').toBe(200);
+  const { body_text } = await emailRes.json() as { body_text: string };
+  const match = body_text.match(/token[=:]\s*([A-Za-z0-9_-]{20,})/i);
+  expect(match, `token not found in: ${body_text.slice(0, 120)}`).toBeTruthy();
+  const inviteToken = match![1];
+
+  await apiRegisterAndVerify(ctx, inviteeEmail, inviteePassword);
+  const login = await ctx.post(`${API_BASE}/auth/login`, {
+    data: { email: inviteeEmail, password: inviteePassword },
+  });
+  const inviteeToken = (await login.json()).access_token;
+
+  const accept = await ctx.post(`${API_BASE}/invitations/accept`, {
+    headers: { authorization: `Bearer ${inviteeToken}` },
+    data: { token: inviteToken },
+  });
+  expect(accept.status()).toBe(200);
+
+  return inviteeToken;
+}
+
 export async function loginViaUI(page: Page, email: string, password = 'P@ssw0rd!Test'): Promise<void> {
   await page.goto('/login');
   await page.getByLabel(/email/i).fill(email);

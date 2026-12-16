@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     password_reset_ttl_seconds: int = 3600
 
     # Phase 2: email
-    email_provider: Literal["mailpit", "memory"] = "mailpit"
+    email_provider: Literal["mailpit", "memory", "resend"] = "mailpit"
+    resend_api_key: str = ""
+    resend_endpoint: str = "https://api.resend.com/emails"
     email_from: str = "no-reply@decisions.adnanshakeel.dev"
     mailpit_host: str = "localhost"
     mailpit_port: int = 1025
@@ -96,6 +98,8 @@ class Settings(BaseSettings):
         log = logging.getLogger(__name__)
 
         if self.environment == "production":
+            if self.email_provider == "resend" and not self.resend_api_key:
+                errors.append("resend_api_key required when email_provider=resend")
             errors: list[str] = []
             if len(self.jwt_secret) < self.min_jwt_secret_length:
                 errors.append(f"jwt_secret must be >= {self.min_jwt_secret_length} chars")

@@ -1,7 +1,13 @@
-import { test, expect, request } from '@playwright/test';
-import { API_BASE, apiRegisterAndVerify, createOrgViaUI, loginViaUI, uniqueEmail } from './helpers';
+import { test, expect } from '@playwright/test';
+import {
+  API_BASE,
+  apiInviteAndAccept,
+  apiRegisterAndVerify,
+  createOrgViaUI,
+  loginViaUI,
+  uniqueEmail,
+} from './helpers';
 
-// ─── Scenario A: New user registration and organization creation ───
 test('A: registration → verify → login → create org', async ({ page, request: rq }) => {
   const email = uniqueEmail('e2e-a');
   await apiRegisterAndVerify(rq, email);
@@ -10,30 +16,28 @@ test('A: registration → verify → login → create org', async ({ page, reque
   const orgSlug = `e2e-a-${Date.now()}`;
   const orgId = await createOrgViaUI(page, 'E2E Org A', orgSlug);
   expect(orgId).toBeTruthy();
-  await expect(page.getByText('Decisions')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Decisions' })).toBeVisible();
 });
 
-// ─── Scenario B: Owner invites Reviewer ───
-test('B: owner invites reviewer', async ({ page, request: rq, context }) => {
+test('B: owner invites reviewer → reviewer accepts', async ({ page, request: rq }) => {
   const ownerEmail = uniqueEmail('e2e-b-o');
   const reviewerEmail = uniqueEmail('e2e-b-r');
   await apiRegisterAndVerify(rq, ownerEmail);
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+
   await loginViaUI(page, ownerEmail);
   const orgId = await createOrgViaUI(page, 'E2E Org B', `e2e-b-${Date.now()}`);
 
-  await page.goto(`/app/organizations/${orgId}/invitations`);
-  await page.getByLabel(/email/i).fill(reviewerEmail);
-  await page.getByLabel(/role/i).selectOption('reviewer');
-  await page.getByRole('button', { name: /send/i }).click();
+  await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
 
-  // For invitation acceptance flow, use API (email body is not in memory provider here)
-  // Simpler: verify invitation was created in DB via API listing
-  const invList = await rq.get(`${API_BASE}/organizations/${orgId}/invitations`);
-  // Owner's session is in browser; for API use we'd need the token. Verify UI instead.
+  await page.goto(`/app/organizations/${orgId}/members`);
   await expect(page.getByText(reviewerEmail)).toBeVisible();
+  await expect(page.getByLabel('Role for ' + reviewerEmail)).toHaveValue('reviewer');
 });
 
-// ─── Scenario C: Member creates and submits a decision ───
 test('C: member creates and submits a decision', async ({ page, request: rq }) => {
   const email = uniqueEmail('e2e-c');
   await apiRegisterAndVerify(rq, email);
@@ -50,58 +54,30 @@ test('C: member creates and submits a decision', async ({ page, request: rq }) =
   await expect(page.getByText('in review')).toBeVisible();
 });
 
-// ─── Scenario D: Reviewer requests changes ───
 test('D: reviewer requests changes', async ({ page, request: rq }) => {
-  // Set up: owner creates org, invites reviewer (via API), owner creates + submits decision
   const ownerEmail = uniqueEmail('e2e-d-o');
   const reviewerEmail = uniqueEmail('e2e-d-r');
-
-  // Register both via API to get them into state
   await apiRegisterAndVerify(rq, ownerEmail);
-  await apiRegisterAndVerify(rq, reviewerEmail);
 
-  // Owner logs in via UI
   await loginViaUI(page, ownerEmail);
   const orgId = await createOrgViaUI(page, 'E2E Org D', `e2e-d-${Date.now()}`);
 
-  // Owner invites reviewer (test-only shortcut: use API with owner session cookie)
-  // We log in via API to obtain token, then create invitation
   const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
     data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
   });
   const ownerToken = (await ownerLogin.json()).access_token;
-  const invCreate = await rq.post(`${API_BASE}/organizations/${orgId}/invitations`, {
-    headers: { authorization: `Bearer ${ownerToken}` },
-    data: { email: reviewerEmail, role: 'reviewer' },
-  });
-  expect(invCreate.status()).toBe(201);
 
-  // To accept the invitation, we need the raw token. In test env we don't have it in memory
-  // provider. Use a test helper endpoint or accept via direct member creation.
-  // Pragmatic: invite-token debug endpoint.
-  // For the E2E deliverable, we drive the flow via a test-only endpoint.
-  const tokenRes = await rq.get(`${API_BASE}/test/invite-token?email=${encodeURIComponent(reviewerEmail)}&org=${orgId}`);
-  if (tokenRes.status() === 200) {
-    const { token } = await tokenRes.json();
-    const revLogin = await rq.post(`${API_BASE}/auth/login`, {
-      data: { email: reviewerEmail, password: 'P@ssw0rd!Test' },
-    });
-    const revToken = (await revLogin.json()).access_token;
-    await rq.post(`${API_BASE}/invitations/accept`, {
-      headers: { authorization: `Bearer ${revToken}` },
-      data: { token },
-    });
-  } else {
-    test.skip(true, 'Invitation token debug endpoint not available');
-    return;
-  }
+  await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
 
-  // Owner creates + submits a decision via API
   const decCreate = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
     headers: { authorization: `Bearer ${ownerToken}` },
     data: {
-      title: 'D test decision', context_md: 'c', options_md: 'o',
-      decision_md: 'd', consequences_md: 'x', impact: 'medium',
+      title: 'D test decision',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd',
+      consequences_md: 'x',
+      impact: 'medium',
     },
   });
   const decisionId = (await decCreate.json()).id;
@@ -109,7 +85,6 @@ test('D: reviewer requests changes', async ({ page, request: rq }) => {
     headers: { authorization: `Bearer ${ownerToken}` },
   });
 
-  // Reviewer logs in via UI, opens queue, requests changes
   await page.context().clearCookies();
   await loginViaUI(page, reviewerEmail);
   await page.goto(`/app/organizations/${orgId}/reviews`);
@@ -120,14 +95,12 @@ test('D: reviewer requests changes', async ({ page, request: rq }) => {
   await expect(page.getByText('draft')).toBeVisible();
 });
 
-// ─── Scenario E: Author updates and resubmits ───
 test('E: author updates and resubmits after request_changes', async ({ page, request: rq }) => {
   const ownerEmail = uniqueEmail('e2e-e');
   await apiRegisterAndVerify(rq, ownerEmail);
   await loginViaUI(page, ownerEmail);
   const orgId = await createOrgViaUI(page, 'E2E Org E', `e2e-e-${Date.now()}`);
-  // Owner submits, then simulates request_changes by editing after a manual state return
-  // In practice: use API to drive state machine.
+
   await page.goto(`/app/organizations/${orgId}/decisions/new`);
   await page.getByLabel(/title/i).fill('E test');
   await page.getByLabel(/context/i).fill('initial');
@@ -136,39 +109,251 @@ test('E: author updates and resubmits after request_changes', async ({ page, req
   await page.getByLabel(/consequences/i).fill('c');
   await page.getByRole('button', { name: /save draft/i }).click();
   await expect(page.getByText('Edit draft')).toBeVisible();
+
+  await page.getByRole('link', { name: /edit draft/i }).click();
+  await page.getByLabel(/context/i).fill('updated context');
+  await page.getByRole('button', { name: /save and submit for review/i }).click();
+  await expect(page.getByText('in review')).toBeVisible();
 });
 
-// ─── Scenario F: Reviewer approves ───
 test('F: reviewer approves proposal', async ({ page, request: rq }) => {
-  test.skip(true, 'Covered by D (needs reviewer token via test endpoint); F uses same pathway');
+  const ownerEmail = uniqueEmail('e2e-f-o');
+  const reviewerEmail = uniqueEmail('e2e-f-r');
+  await apiRegisterAndVerify(rq, ownerEmail);
+
+  await loginViaUI(page, ownerEmail);
+  const orgId = await createOrgViaUI(page, 'E2E Org F', `e2e-f-${Date.now()}`);
+
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+  await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
+
+  const decCreate = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'F approve decision',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd',
+      consequences_md: 'x',
+      impact: 'high',
+    },
+  });
+  const decisionId = (await decCreate.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+
+  await page.context().clearCookies();
+  await loginViaUI(page, reviewerEmail);
+  await page.goto(`/app/organizations/${orgId}/reviews`);
+  await page.getByText(/F approve decision/).click();
+  await page.getByRole('button', { name: /^approve$/i }).click();
+  await page.getByRole('button', { name: /submit review/i }).click();
+  await expect(page.getByText('accepted')).toBeVisible();
 });
 
-// ─── Scenario G: Accepted decision is published ───
 test('G: accepted decision is published', async ({ page, request: rq }) => {
-  test.skip(true, 'Requires reviewer helper from D; exercised in D + H combined');
+  const ownerEmail = uniqueEmail('e2e-g-o');
+  const reviewerEmail = uniqueEmail('e2e-g-r');
+  await apiRegisterAndVerify(rq, ownerEmail);
+
+  await loginViaUI(page, ownerEmail);
+  const orgId = await createOrgViaUI(page, 'E2E Org G', `e2e-g-${Date.now()}`);
+
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+  const reviewerToken = await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
+
+  const decCreate = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'G publish decision',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd',
+      consequences_md: 'x',
+      impact: 'medium',
+    },
+  });
+  const decisionId = (await decCreate.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/reviews`, {
+    headers: { authorization: `Bearer ${reviewerToken}` },
+    data: { decision_version: 1, verdict: 'approve' },
+  });
+
+  await page.goto(`/app/organizations/${orgId}/decisions/${decisionId}`);
+  await page.getByRole('button', { name: /^publish$/i }).click();
+  await expect(page.getByText('public', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Public URL:/)).toBeVisible();
 });
 
-// ─── Scenario H: Public visitor accesses published decision ───
-test('H: public visitor accesses published decision', async ({ page, request: rq }) => {
-  test.skip(true, 'Requires full publish flow; covered by backend integration test');
+test('H: public visitor accesses published decision', async ({ browser, request: rq }) => {
+  const ownerEmail = uniqueEmail('e2e-h-o');
+  const reviewerEmail = uniqueEmail('e2e-h-r');
+  await apiRegisterAndVerify(rq, ownerEmail);
+
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+  const orgRes = await rq.post(`${API_BASE}/organizations`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: { name: 'E2E Org H', slug: `e2e-h-${Date.now()}` },
+  });
+  const orgId = (await orgRes.json()).id;
+  const reviewerToken = await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
+
+  const decCreate = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'H public ADR',
+      context_md: 'Public context body',
+      options_md: 'o',
+      decision_md: 'Use public sharing',
+      consequences_md: 'x',
+      impact: 'medium',
+    },
+  });
+  const decisionId = (await decCreate.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/reviews`, {
+    headers: { authorization: `Bearer ${reviewerToken}` },
+    data: { decision_version: 1, verdict: 'approve' },
+  });
+  const pubRes = await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/publish`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  const { public_slug } = await pubRes.json();
+
+  const anonCtx = await browser.newContext();
+  const anonPage = await anonCtx.newPage();
+  await anonPage.goto(`/public/decisions/${public_slug}`);
+  await expect(anonPage.getByText('H public ADR')).toBeVisible();
+  await expect(anonPage.getByText('Public context body')).toBeVisible();
+  await anonCtx.close();
 });
 
-// ─── Scenario I: Owner revokes public access ───
 test('I: owner revokes public access', async ({ page, request: rq }) => {
-  test.skip(true, 'Covered by backend integration test (test_public_sharing.py)');
+  const ownerEmail = uniqueEmail('e2e-i-o');
+  const reviewerEmail = uniqueEmail('e2e-i-r');
+  await apiRegisterAndVerify(rq, ownerEmail);
+
+  await loginViaUI(page, ownerEmail);
+  const orgId = await createOrgViaUI(page, 'E2E Org I', `e2e-i-${Date.now()}`);
+
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+  const reviewerToken = await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
+
+  const decCreate = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'I revoke ADR',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd',
+      consequences_md: 'x',
+      impact: 'medium',
+    },
+  });
+  const decisionId = (await decCreate.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/reviews`, {
+    headers: { authorization: `Bearer ${reviewerToken}` },
+    data: { decision_version: 1, verdict: 'approve' },
+  });
+  const pubRes = await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${decisionId}/publish`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  const { public_slug } = await pubRes.json();
+
+  await page.goto(`/app/organizations/${orgId}/decisions/${decisionId}`);
+  await page.getByRole('button', { name: /revoke public/i }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^revoke$/i }).click();
+  await expect(page.getByRole('button', { name: /^publish$/i })).toBeVisible();
+
+  const afterRevoke = await rq.get(`${API_BASE}/public/decisions/${public_slug}`);
+  expect(afterRevoke.status()).toBe(404);
 });
 
-// ─── Scenario J: Accepted decision superseded ───
 test('J: accepted decision superseded by successor', async ({ page, request: rq }) => {
-  test.skip(true, 'Covered by backend integration test (test_decision_supersede.py)');
+  const ownerEmail = uniqueEmail('e2e-j-o');
+  const reviewerEmail = uniqueEmail('e2e-j-r');
+  await apiRegisterAndVerify(rq, ownerEmail);
+
+  await loginViaUI(page, ownerEmail);
+  const orgId = await createOrgViaUI(page, 'E2E Org J', `e2e-j-${Date.now()}`);
+
+  const ownerLogin = await rq.post(`${API_BASE}/auth/login`, {
+    data: { email: ownerEmail, password: 'P@ssw0rd!Test' },
+  });
+  const ownerToken = (await ownerLogin.json()).access_token;
+  const reviewerToken = await apiInviteAndAccept(rq, ownerToken, orgId, reviewerEmail, 'reviewer');
+
+  const d1 = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'J original ADR',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd1',
+      consequences_md: 'x',
+      impact: 'medium',
+    },
+  });
+  const id1 = (await d1.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${id1}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${id1}/reviews`, {
+    headers: { authorization: `Bearer ${reviewerToken}` },
+    data: { decision_version: 1, verdict: 'approve' },
+  });
+
+  const d2 = await rq.post(`${API_BASE}/organizations/${orgId}/decisions`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+    data: {
+      title: 'J successor ADR',
+      context_md: 'c',
+      options_md: 'o',
+      decision_md: 'd2',
+      consequences_md: 'x',
+      impact: 'medium',
+      supersedes_decision_id: id1,
+    },
+  });
+  const id2 = (await d2.json()).id;
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${id2}/submit`, {
+    headers: { authorization: `Bearer ${ownerToken}` },
+  });
+  await rq.post(`${API_BASE}/organizations/${orgId}/decisions/${id2}/reviews`, {
+    headers: { authorization: `Bearer ${reviewerToken}` },
+    data: { decision_version: 1, verdict: 'approve' },
+  });
+
+  await page.goto(`/app/organizations/${orgId}/decisions/${id1}`);
+  await expect(page.getByText('superseded')).toBeVisible();
 });
 
-// ─── Scenario K: User belongs to multiple orgs with different roles ───
 test('K: user belongs to multiple orgs with different roles', async ({ page, request: rq }) => {
   const email = uniqueEmail('e2e-k');
   await apiRegisterAndVerify(rq, email);
   await loginViaUI(page, email);
-  const org1 = await createOrgViaUI(page, 'E2E Org K1', `e2e-k1-${Date.now()}`);
+  await createOrgViaUI(page, 'E2E Org K1', `e2e-k1-${Date.now()}`);
   await page.goto('/app/organizations');
   await page.getByRole('link', { name: /new organization/i }).click();
   await page.getByLabel(/name/i).fill('E2E Org K2');
@@ -181,7 +366,6 @@ test('K: user belongs to multiple orgs with different roles', async ({ page, req
   await expect(page.getByText('E2E Org K2')).toBeVisible();
 });
 
-// ─── Scenario L: Unauthorized cross-tenant access ───
 test('L: cross-tenant access blocked', async ({ page, request: rq }) => {
   const aEmail = uniqueEmail('e2e-l-a');
   const bEmail = uniqueEmail('e2e-l-b');
@@ -191,21 +375,17 @@ test('L: cross-tenant access blocked', async ({ page, request: rq }) => {
   await loginViaUI(page, aEmail);
   const orgA = await createOrgViaUI(page, 'E2E Org L A', `e2e-la-${Date.now()}`);
 
-  // Log in as B and try to navigate to A's org
   await page.context().clearCookies();
   await loginViaUI(page, bEmail);
   await page.goto(`/app/organizations/${orgA}/decisions`);
-  // Backend returns 404; UI shows empty/error state
   await expect(page.getByText(/not found|error|failed/i).or(page.getByText(/Decisions/))).toBeVisible();
 });
 
-// ─── Scenario M: Account recovery and session revocation ───
 test('M: user recovers account and revokes compromised sessions', async ({ page, request: rq }) => {
   const email = uniqueEmail('e2e-m');
   await apiRegisterAndVerify(rq, email);
   await loginViaUI(page, email);
 
-  // Go to account page and verify session list
   await page.goto('/app/account');
   await expect(page.getByText('Active sessions')).toBeVisible();
   await expect(page.getByText('current')).toBeVisible();

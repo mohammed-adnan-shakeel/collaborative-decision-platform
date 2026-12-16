@@ -5,6 +5,7 @@ from app.core.config import get_settings
 from app.services.email.base import EmailProvider
 from app.services.email.mailpit import MailpitEmailProvider
 from app.services.email.memory import MemoryEmailProvider
+from app.services.email.resend import ResendEmailProvider
 
 logger = logging.getLogger(__name__)
 _provider: EmailProvider | None = None
@@ -14,7 +15,12 @@ def get_provider() -> EmailProvider:
     global _provider
     if _provider is None:
         s = get_settings()
-        _provider = MemoryEmailProvider() if s.email_provider == "memory" else MailpitEmailProvider()
+        if s.email_provider == "memory":
+            _provider = MemoryEmailProvider()
+        elif s.email_provider == "resend":
+            _provider = ResendEmailProvider()
+        else:
+            _provider = MailpitEmailProvider()
     return _provider
 
 
@@ -27,7 +33,7 @@ async def send_email_with_retry(to: str, subject: str, text: str, html: str | No
     for attempt in range(max_attempts):
         try:
             await get_provider().send(to, subject, text, html)
-            logger.info("email_sent", extra={"to_domain": to.split("@")[-1] if "@" in to else ""})
+            logger.info("email_sent", extra={"to_domain": to.split("@")[-1] if "@" in to else "", "subject": subject})
             return True
         except Exception as exc:
             logger.warning("email_send_failed", extra={"attempt": attempt + 1, "error": str(exc)})
