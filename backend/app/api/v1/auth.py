@@ -1,3 +1,5 @@
+import os
+
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -10,6 +12,7 @@ from app.core.config import get_settings
 from app.core.csrf import generate_csrf_token, verify_csrf_double_submit, verify_origin
 from app.core.errors import AppError
 from app.core.rate_limit import check_rate_limit
+from app.core.proxy import get_client_ip
 from app.core.security import (
     create_state_token,
     decode_state_token,
@@ -44,8 +47,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    return forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+    return get_client_ip(request)
 
 
 def _set_auth_cookies(response: Response, refresh: str) -> None:
@@ -71,18 +73,60 @@ def _clear_auth_cookies(response: Response) -> None:
 # ---------- Registration ----------
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(
-    request: Request, payload: RegisterRequest, session: AsyncSession = Depends(get_session)
+    request: Request, payload: RegisterRequest, session: AsyncSession = Depends(get_session),
 ):
     s = get_settings()
     ip = _client_ip(request)
     await check_rate_limit(session, f"register:ip:{ip}", s.rate_limit_register)
     await verify_turnstile(payload.turnstile_token, ip)
-    try:
-        await AuthService(session).register(payload.email, payload.full_name, payload.password)
-    except AppError as exc:
-        if exc.code != "registration_failed":
-            raise
-    return RegisterResponse(message="If that email is available, a verification code has been sent.")
+    otp_for_test: str | None = None
+
+    # Test-only: capture the OTP before hashing so E2E can verify
+    if s.environment == "test" and os.getenv("CDAP_TEST_RETURN_OTP") == "true":
+        svc = AuthService(session)
+        # Monkey-patch _issue_verification_otp to capture OTP
+        original = svc._issue_verification_otp
+        async def wrapper(user):
+            nonlocal otp_for_test
+            from datetime import datetime, timedelta, timezone
+            from sqlalchemy import update as sqla_update
+            from app.core.security import generate_otp, hash_otp
+            from app.models import EmailVerificationToken
+            from app.services.email.service import otp_email_body, send_email_with_retry
+            now = datetime.now(timezone.utc)
+            await session.execute(
+                sqla_update(EmailVerificationToken)
+                .where(EmailVerificationToken.user_id == user.id,
+                       EmailVerificationToken.consumed_at.is_(None))
+                .values(consumed_at=now)
+            )
+            otp = generate_otp()
+            otp_for_test = otp
+            session.add(EmailVerificationToken(
+                user_id=user.id, token_hash=hash_otp(otp),
+                purpose="register",
+                expires_at=now + timedelta(seconds=s.otp_ttl_seconds),
+            ))
+            await session.flush()
+            body, html = otp_email_body(otp)
+            await send_email_with_retry(user.email, "Your CDAP verification code", body, html)
+        svc._issue_verification_otp = wrapper  # type: ignore[assignment]
+        try:
+            await svc.register(payload.email, payload.full_name, payload.password)
+        except AppError as exc:
+            if exc.code != "registration_failed":
+                raise
+    else:
+        try:
+            await AuthService(session).register(payload.email, payload.full_name, payload.password)
+        except AppError as exc:
+            if exc.code != "registration_failed":
+                raise
+
+    message = "If that email is available, a verification code has been sent."
+    if otp_for_test:
+        return RegisterResponse(message=message, test_otp=otp_for_test)  # type: ignore[call-arg]
+    return RegisterResponse(message=message)
 
 
 @router.post("/verify-email", response_model=MessageResponse)
@@ -268,13 +312,15 @@ async def remove_auth_method(
     provider: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
     # Count usable methods after removal
-    remaining = (1 if user.password_hash else 0) + (
+    other_identities = (
         await session.execute(
             select(ExternalIdentity).where(
-                ExternalIdentity.user_id == user.id, ExternalIdentity.provider != provider
+                ExternalIdentity.user_id == user.id,
+                ExternalIdentity.provider != provider,
             )
         )
-    ).scalars().all().__len__()
+    ).scalars().all()
+    remaining = (1 if (user.password_hash and provider != "password") else 0) + len(other_identities)
     if provider == "password":
         if not user.password_hash:
             raise AppError("not_found", "Password not set", status_code=404)
@@ -306,7 +352,7 @@ async def remove_auth_method(
 
 # ---------- Google OIDC ----------
 @router.get("/google/start")
-async def google_start(mode: str = "login", user: User | None = None):
+async def google_start(mode: str = "login"):
     s = get_settings()
     if not s.google_enabled:
         raise AppError("oauth_disabled", "Google authentication is disabled", status_code=400)
@@ -412,5 +458,6 @@ async def google_callback(
         actor_id=user.id, action="login_google",
     )
     await session.commit()
-    _set_auth_cookies(response, refresh)
-    return RedirectResponse(url=f"{s.frontend_origin}/auth/complete", status_code=302)
+    redirect = RedirectResponse(url=f"{s.frontend_origin}/auth/complete", status_code=302)
+    _set_auth_cookies(redirect, refresh)
+    return redirect

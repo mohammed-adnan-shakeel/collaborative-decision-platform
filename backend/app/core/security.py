@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import hmac
 import secrets
@@ -107,5 +108,6 @@ def hash_ip(ip: str | None) -> str | None:
 
 def generate_pkce_pair() -> tuple[str, str]:
     verifier = secrets.token_urlsafe(48)
-    challenge = hashlib.sha256(verifier.encode()).hexdigest()  # S256
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return verifier, challenge

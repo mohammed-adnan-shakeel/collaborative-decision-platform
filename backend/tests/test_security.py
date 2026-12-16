@@ -48,7 +48,9 @@ def test_access_token_rejects_garbage():
 
 def test_pkce_pair():
     v, c = generate_pkce_pair()
-    assert len(v) > 30 and len(c) == 64
+    assert len(v) > 30
+    assert len(c) == 43
+    assert "=" not in c
 
 
 def test_hash_ip_stable():

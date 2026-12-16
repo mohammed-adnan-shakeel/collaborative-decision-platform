@@ -104,6 +104,7 @@ async def test_refresh_reuse_triggers_family_revocation(client, emails, db_sessi
 
     # Replay the old refresh → triggers reuse detection
     client.cookies.set("cdap_refresh", old_refresh, path="/api/v1/auth")
+    csrf = client.cookies.get("cdap_csrf")
     r = await client.post("/api/v1/auth/refresh", headers={"x-csrf-token": csrf, "origin": "http://test"})
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "refresh_reuse"
