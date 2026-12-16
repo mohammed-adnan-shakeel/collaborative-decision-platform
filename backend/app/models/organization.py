@@ -40,3 +40,9 @@ class Organization(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    pending_transfer_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    pending_transfer_new_role: Mapped[str | None] = mapped_column(String(20))
+    pending_transfer_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

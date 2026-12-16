@@ -19,7 +19,8 @@ import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
@@ -45,15 +46,21 @@ async def engine(migrated_db):
 
 @pytest_asyncio.fixture
 async def db_session(engine):
-    conn = await engine.connect()
-    trans = await conn.begin()
-    session = AsyncSession(bind=conn, expire_on_commit=False)
-    try:
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
         yield session
-    finally:
-        await session.close()
-        await trans.rollback()
-        await conn.close()
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            text(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' AND tablename != 'alembic_version'"
+            )
+        )
+        tables = [row[0] for row in result]
+        if tables:
+            await conn.execute(
+                text(f"TRUNCATE TABLE {', '.join(tables)} RESTART IDENTITY CASCADE")
+            )
 
 
 @pytest.fixture(autouse=True)
@@ -64,11 +71,13 @@ def emails():
 
 
 @pytest_asyncio.fixture
-async def client(db_session):
+async def client(engine, db_session):
     app = create_app()
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def _override():
-        yield db_session
+        async with session_factory() as session:
+            yield session
 
     app.dependency_overrides[get_session] = _override
     transport = ASGITransport(app=app)
