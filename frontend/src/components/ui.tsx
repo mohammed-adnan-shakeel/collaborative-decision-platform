@@ -11,13 +11,13 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   return <input ref={ref} className="input" {...props} />;
 });
 
-export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className="textarea" {...props} />;
-}
+export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function TextArea(props, ref) {
+  return <textarea ref={ref} className="textarea" {...props} />;
+});
 
-export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className="select" {...props} />;
-}
+export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select(props, ref) {
+  return <select ref={ref} className="select" {...props} />;
+});
 
 export function Spinner({ large }: { large?: boolean }) {
   return <div className={`spinner ${large ? 'spinner-lg' : ''}`} role="status" aria-label="Loading" />;

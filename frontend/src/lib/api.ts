@@ -26,6 +26,7 @@ export class ApiError extends Error {
 class ApiClient {
   private accessToken: string | null = null;
   private authFailureHandlers: Array<() => void> = [];
+  private refreshPromise: Promise<boolean> | null = null;
 
   setAccessToken(token: string | null): void { this.accessToken = token; }
   onAuthFailure(cb: () => void): void { this.authFailureHandlers.push(cb); }
@@ -37,18 +38,23 @@ class ApiClient {
 
   /** Explicit refresh (used at bootstrap). Returns true on success. */
   async refresh(): Promise<boolean> {
-    try {
-      const csrf = this.getCsrfToken();
-      const res = await fetch(`${BASE}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: csrf ? { 'x-csrf-token': csrf } : {},
-      });
-      if (!res.ok) return false;
-      const data: RefreshResponse = await res.json();
-      this.accessToken = data.access_token;
-      return true;
-    } catch { return false; }
+    if (this.refreshPromise) return this.refreshPromise;
+    this.refreshPromise = (async () => {
+      try {
+        const csrf = this.getCsrfToken();
+        const res = await fetch(`${BASE}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: csrf ? { 'x-csrf-token': csrf } : {},
+        });
+        if (!res.ok) return false;
+        const data: RefreshResponse = await res.json();
+        this.accessToken = data.access_token;
+        return true;
+      } catch { return false; }
+      finally { this.refreshPromise = null; }
+    })();
+    return this.refreshPromise;
   }
 
   private async request<T>(

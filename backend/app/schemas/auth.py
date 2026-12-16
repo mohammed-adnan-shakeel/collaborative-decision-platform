@@ -13,6 +13,7 @@ class RegisterRequest(BaseModel):
 
 class RegisterResponse(BaseModel):
     message: str
+    test_otp: str | None = None
 
 
 class VerifyEmailRequest(BaseModel):

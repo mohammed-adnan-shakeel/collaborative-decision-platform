@@ -79,11 +79,11 @@ export function DecisionEditorPage() {
 
   const submitForReview = useMutation({
     mutationFn: async (id: string) => api.decisions.submit(orgId!, id),
-    onSuccess: () => {
+    onSuccess: (_d, id) => {
       qc.invalidateQueries({ queryKey: ['decisions', orgId] });
-      qc.invalidateQueries({ queryKey: ['decision', orgId, decisionId] });
+      qc.invalidateQueries({ queryKey: ['decision', orgId, id] });
       toast.show('Submitted for review', 'success');
-      navigate(`/app/organizations/${orgId}/decisions/${decisionId}`);
+      navigate(`/app/organizations/${orgId}/decisions/${id}`);
     },
     onError: (err) => toast.show((err as Error).message, 'error'),
   });
