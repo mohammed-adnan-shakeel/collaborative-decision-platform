@@ -80,6 +80,47 @@ class Settings(BaseSettings):
     # Phase 6: export
     export_schema_version: str = "cdap.decision.export.v1"
 
+        # Phase 8: proxy / production hardening
+    trusted_proxies: list[str] = Field(default_factory=list)  # e.g. ["10.0.0.0/8"]
+
+    # Phase 8: production safety assertions
+    require_https_cookies: bool = True
+    min_jwt_secret_length: int = 32
+    min_otp_pepper_length: int = 32
+
+    # Phase 8: security header toggles (defaults align with prod)
+    security_headers_enabled: bool = True
+    
+    def model_post_init(self, __context) -> None:
+        import logging
+        log = logging.getLogger(__name__)
+
+        if self.environment == "production":
+            errors: list[str] = []
+            if len(self.jwt_secret) < self.min_jwt_secret_length:
+                errors.append(f"jwt_secret must be >= {self.min_jwt_secret_length} chars")
+            if len(self.otp_pepper) < self.min_otp_pepper_length:
+                errors.append(f"otp_pepper must be >= {self.min_otp_pepper_length} chars")
+            if not self.database_url.startswith(("postgresql+asyncpg://",)):
+                errors.append("database_url must use postgresql+asyncpg://")
+            if self.cookie_secure is False:
+                errors.append("cookie_secure must be True in production")
+            if self.debug:
+                errors.append("debug must be False in production")
+            if self.turnstile_enabled and not self.turnstile_secret:
+                errors.append("turnstile_secret required when turnstile_enabled=true")
+            if self.google_enabled and (not self.google_client_id or not self.google_client_secret):
+                errors.append("google_client_id/secret required when google_enabled=true")
+            if not self.frontend_origin.startswith("https://"):
+                errors.append("frontend_origin must be https:// in production")
+            if errors:
+                raise ValueError("Production config errors: " + "; ".join(errors))
+            # Non-fatal warnings
+            if self.email_provider == "memory":
+                log.warning("email_provider=memory in production — emails will not be delivered")
+            if "*" in (self.cors_origins or []):
+                log.warning("cors_origins contains '*' in production")
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # type: ignore[call-arg]
