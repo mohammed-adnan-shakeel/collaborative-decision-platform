@@ -9,7 +9,7 @@ Status = Literal["draft", "in_review", "accepted", "rejected", "superseded"]
 
 
 class DecisionCreateRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=500)
+    title: str = Field(min_length=1)
     context_md: str = ""
     options_md: str = ""
     decision_md: str = ""
@@ -17,6 +17,11 @@ class DecisionCreateRequest(BaseModel):
     impact: Impact = "medium"
     tags: list[str] = Field(default_factory=list)
     supersedes_decision_id: UUID | None = None
+
+
+class DecisionUpdateRequest(BaseModel):
+    expected_version: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1)
 
 
 class DecisionUpdateRequest(BaseModel):

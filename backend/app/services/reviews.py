@@ -11,7 +11,7 @@ All errors raised from this service occur before any change is committed.
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -32,7 +32,7 @@ COMMENT_REQUIRED_VERDICTS = frozenset({"reject", "request_changes"})
 async def _load_tags(session: AsyncSession, decision_id: uuid.UUID) -> list[str]:
     return list(
         (await session.execute(
-            select(DecisionTag.tag).where(DecisionTag.decision_id == decision_id).order_by(DecisionTag.tag)
+            sa_select(DecisionTag.tag).where(DecisionTag.decision_id == decision_id).order_by(DecisionTag.tag)
         )).scalars().all()
     )
 
@@ -43,7 +43,7 @@ async def submit_review(
     # 1. Lock decision row
     decision = (
         await session.execute(
-            select(Decision).where(Decision.id == decision_id).with_for_update()
+            sa_select(Decision).where(Decision.id == decision_id).with_for_update()
         )
     ).scalar_one_or_none()
     if (
@@ -189,8 +189,6 @@ async def list_my_reviews(session: AsyncSession, ctx: OrgContext) -> list[Decisi
 async def list_queue(
     session: AsyncSession, ctx: OrgContext,
 ) -> list[tuple[Decision, list[str], DecisionReview | None]]:
-    """Reviewer workspace: in-review decisions authored by others, with the
-    current user's verdict on the currently submitted version (if any)."""
     decisions = (
         await session.execute(
             select(Decision)
@@ -204,17 +202,45 @@ async def list_queue(
         )
     ).scalars().all()
 
-    result: list[tuple[Decision, list[str], DecisionReview | None]] = []
-    for d in decisions:
-        tags = await _load_tags(session, d.id)
-        my_review = (
-            await session.execute(
-                select(DecisionReview).where(
-                    DecisionReview.decision_id == d.id,
-                    DecisionReview.decision_version == d.current_version,
-                    DecisionReview.reviewer_id == ctx.user.id,
-                )
+    if not decisions:
+        return []
+
+    ids = [d.id for d in decisions]
+    tags_map = await _batch_tags(session, ids)
+
+    # One query for the current user's verdicts across all queued decisions
+    my_reviews = (
+        await session.execute(
+            select(DecisionReview).where(
+                DecisionReview.decision_id.in_(ids),
+                DecisionReview.reviewer_id == ctx.user.id,
             )
-        ).scalar_one_or_none()
-        result.append((d, tags, my_review))
-    return result
+        )
+    ).scalars().all()
+    latest_by_decision: dict[uuid.UUID, DecisionReview] = {}
+    for r in my_reviews:
+        d = next((x for x in decisions if x.id == r.decision_id), None)
+        if d and r.decision_version == d.current_version:
+            latest_by_decision[r.decision_id] = r
+
+    return [
+        (d, tags_map.get(d.id, []), latest_by_decision.get(d.id))
+        for d in decisions
+    ]
+
+async def _batch_tags(session: AsyncSession, decision_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[str]]:
+    if not decision_ids:
+        return {}
+    rows = (
+        await session.execute(
+            sa_select(DecisionTag.decision_id, DecisionTag.tag).where(
+                DecisionTag.decision_id.in_(decision_ids)
+            )
+        )
+    ).all()
+    out: dict[uuid.UUID, list[str]] = {d: [] for d in decision_ids}
+    for did, tag in rows:
+        out[did].append(tag)
+    for v in out.values():
+        v.sort()
+    return out

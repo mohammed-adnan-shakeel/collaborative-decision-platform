@@ -3,11 +3,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1 import health
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.correlation import CorrelationMiddleware
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import dispose_engine, init_engine
 
 
@@ -24,6 +26,9 @@ def create_app() -> FastAPI:
     app = FastAPI(title=settings.app_name, lifespan=lifespan, debug=settings.debug)
 
     app.add_middleware(CorrelationMiddleware)
+    if settings.security_headers_enabled:
+        app.add_middleware(SecurityHeadersMiddleware)
+
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -35,6 +40,7 @@ def create_app() -> FastAPI:
         )
 
     register_exception_handlers(app)
+    app.include_router(health.router)
     app.include_router(api_router)
     return app
 

@@ -231,7 +231,7 @@ async def test_duplicate_review_prevented(client, emails, db_session):
         decision_id=did, decision_version=ver, reviewer_id=rev_id,
         verdict="request_changes", comment="manual",
     ))
-    await db_session.flush()
+    await db_session.commit()
 
     # Reviewer tries to review the same version → duplicate
     r = await client.post(

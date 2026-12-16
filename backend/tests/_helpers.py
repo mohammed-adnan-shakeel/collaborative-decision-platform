@@ -15,10 +15,11 @@ async def verified_user(client: AsyncClient, emails, email: str, password: str =
 
 
 async def create_org(client: AsyncClient, token: str, slug: str, name: str | None = None) -> str:
+    safe_slug = f"{slug}-org" if len(slug) < 3 else slug
     r = await client.post(
         "/api/v1/organizations",
         headers={"authorization": f"Bearer {token}"},
-        json={"name": name or slug, "slug": slug},
+        json={"name": name or slug, "slug": safe_slug},
     )
     assert r.status_code == 201, r.text
     return r.json()["id"]

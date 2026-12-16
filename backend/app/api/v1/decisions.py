@@ -4,6 +4,7 @@ from fastapi.responses import Response
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.organization import OrgContext, require_permission
