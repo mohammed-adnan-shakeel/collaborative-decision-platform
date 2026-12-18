@@ -98,9 +98,9 @@ class Settings(BaseSettings):
         log = logging.getLogger(__name__)
 
         if self.environment == "production":
+            errors: list[str] = []
             if self.email_provider == "resend" and not self.resend_api_key:
                 errors.append("resend_api_key required when email_provider=resend")
-            errors: list[str] = []
             if len(self.jwt_secret) < self.min_jwt_secret_length:
                 errors.append(f"jwt_secret must be >= {self.min_jwt_secret_length} chars")
             if len(self.otp_pepper) < self.min_otp_pepper_length:
