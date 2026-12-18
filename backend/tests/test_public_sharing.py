@@ -1,4 +1,3 @@
-from sqlalchemy import select
 
 from app.domain.decisions import apply_transition
 from app.models import Decision
@@ -26,7 +25,6 @@ async def _accepted(client, emails, slug):
         f"/api/v1/organizations/{org_id}/decisions/{did}/submit", headers=auth(owner)
     )
     # Drive accept via domain directly
-    from app.models import Decision
     # use HTTP session - get fresh from db
     return owner, org_id, did
 
@@ -182,9 +180,7 @@ async def test_suspended_org_blocks_public(client, emails, db_session):
 
 
 async def test_public_excludes_comments_and_reviews(client, emails, db_session):
-    from tests._helpers import invite_and_accept
     owner, org_id, did = await _accepted(client, emails, "pub5")
-    reviewer = await invite_and_accept(client, emails, owner, org_id, "pub5-r@example.com", "reviewer")
     # Comment on decision
     await client.post(
         f"/api/v1/organizations/{org_id}/decisions/{did}/comments",

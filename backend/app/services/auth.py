@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -53,7 +53,7 @@ class AuthService:
             await self.session.flush()
         except IntegrityError:
             await self.session.rollback()
-            raise AppError("registration_failed", "Registration failed", status_code=400)
+            raise AppError("registration_failed", "Registration failed", status_code=400) from None
         await record_audit(
             self.session, entity_type="user", entity_id=user.id, actor_id=user.id, action="registered"
         )
@@ -62,7 +62,7 @@ class AuthService:
         return user
 
     async def _issue_verification_otp(self, user: User) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         await self.session.execute(
             update(EmailVerificationToken)
             .where(
@@ -106,7 +106,7 @@ class AuthService:
         ).scalar_one_or_none()
         if not token:
             raise AppError("no_active_otp", "No active verification code", status_code=400)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if token.expires_at < now:
             raise AppError("otp_expired", "Verification code expired", status_code=400)
         if token.attempts >= get_settings().otp_max_attempts:
@@ -164,7 +164,7 @@ class AuthService:
     async def _create_session(
         self, user: User, user_agent: str | None, ip_hash: str | None
     ) -> tuple[str, UserSession]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         refresh = generate_refresh_token()
         sess = UserSession(
             user_id=user.id,
@@ -189,7 +189,7 @@ class AuthService:
         ).scalar_one_or_none()
         if not sess:
             raise AppError("invalid_refresh", "Invalid refresh token", status_code=401)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if sess.revoked_at or sess.expires_at < now:
             raise AppError("session_expired", "Session expired", status_code=401)
         if sess.replaced_by_session_id is not None:
@@ -240,7 +240,7 @@ class AuthService:
         ).scalar_one_or_none()
         if not sess:
             return
-        sess.revoked_at = datetime.now(timezone.utc)
+        sess.revoked_at = datetime.now(UTC)
         await record_audit(
             self.session, entity_type="user_session", entity_id=sess.id,
             actor_id=sess.user_id, action="logout",
@@ -255,7 +255,7 @@ class AuthService:
         ).scalar_one_or_none()
         if not user:
             return
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         await self.session.execute(
             update(PasswordResetToken)
             .where(PasswordResetToken.user_id == user.id, PasswordResetToken.consumed_at.is_(None))
@@ -286,7 +286,7 @@ class AuthService:
                 )
             )
         ).scalar_one_or_none()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if not prt or prt.consumed_at:
             raise AppError("invalid_token", "Invalid or expired reset token", status_code=400)
         if prt.expires_at < now:

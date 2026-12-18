@@ -1,7 +1,5 @@
 import re
 
-import pytest
-
 from app.services import domains as dom_svc
 
 

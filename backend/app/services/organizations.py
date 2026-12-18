@@ -1,12 +1,11 @@
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.domains import is_valid_slug
 from app.core.errors import AppError
 from app.core.permissions import Role
@@ -51,7 +50,7 @@ async def create_organization(session: AsyncSession, user: User, name: str, slug
         await session.flush()
     except IntegrityError:
         await session.rollback()
-        raise AppError("slug_taken", "Organization slug already in use", status_code=409)
+        raise AppError("slug_taken", "Organization slug already in use", status_code=409) from None
 
     session.add(OrganizationMember(organization_id=org.id, user_id=user.id, role="owner", status="active"))
     session.add(OrganizationSettings(organization_id=org.id))
@@ -79,7 +78,7 @@ async def suspend_organization(session: AsyncSession, org: Organization, actor_i
     if org.status == "suspended":
         return
     org.status = "suspended"
-    org.suspended_at = datetime.now(timezone.utc)
+    org.suspended_at = datetime.now(UTC)
     await record_audit(
         session, entity_type="organization", entity_id=org.id, actor_id=actor_id,
         action="org.suspended", organization_id=org.id,
@@ -104,7 +103,7 @@ async def request_organization_deletion(session: AsyncSession, org: Organization
         raise AppError("invalid_state", "Already pending deletion", status_code=400)
     if org.pending_transfer_to is not None:
         raise AppError("transfer_pending", "Resolve pending ownership transfer first", status_code=400)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     org.status = "pending_deletion"
     org.deletion_scheduled_at = now + timedelta(days=30)
     await record_audit(
@@ -167,7 +166,7 @@ async def initiate_ownership_transfer(
 
     ctx_org.pending_transfer_to = to_user_id
     ctx_org.pending_transfer_new_role = new_role_for_me
-    ctx_org.pending_transfer_expires_at = datetime.now(timezone.utc) + TRANSFER_TTL
+    ctx_org.pending_transfer_expires_at = datetime.now(UTC) + TRANSFER_TTL
     await record_audit(
         session, entity_type="organization", entity_id=ctx_org.id, actor_id=ctx_actor.id,
         action="org.transfer_initiated", organization_id=ctx_org.id,
@@ -179,7 +178,7 @@ async def initiate_ownership_transfer(
 async def accept_ownership_transfer(session: AsyncSession, org: Organization, user: User) -> None:
     if org.pending_transfer_to != user.id:
         raise AppError("not_found", "No pending transfer", status_code=404)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if org.pending_transfer_expires_at and org.pending_transfer_expires_at < now:
         org.pending_transfer_to = None
         await session.commit()

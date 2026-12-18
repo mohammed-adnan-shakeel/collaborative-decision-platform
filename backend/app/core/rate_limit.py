@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,7 +7,7 @@ from app.core.errors import AppError
 
 
 async def check_rate_limit(session: AsyncSession, key: str, limit: int, window_seconds: int = 60) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     bucket = int(now.timestamp() // window_seconds)
     bucket_key = f"{key}:{bucket}"
     expires_at = now + timedelta(seconds=window_seconds * 2)

@@ -9,7 +9,7 @@ from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.auth import get_current_user
 from app.dependencies.organization import OrgContext, get_org_context, require_permission
-from app.models import Organization, OrganizationMember, OrganizationSettings, User
+from app.models import Organization, OrganizationMember, User
 from app.schemas.organization import (
     MessageResponse,
     OrganizationCreateRequest,

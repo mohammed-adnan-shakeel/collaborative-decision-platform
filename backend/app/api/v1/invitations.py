@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.auth import get_current_user
-from app.dependencies.organization import OrgContext, get_org_context, require_permission
+from app.dependencies.organization import OrgContext, require_permission
 from app.models import OrganizationInvite, User
 from app.schemas.invitation import (
     InvitationAcceptedResponse,

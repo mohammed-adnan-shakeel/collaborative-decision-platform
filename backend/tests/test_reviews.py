@@ -1,7 +1,5 @@
-import pytest
-from sqlalchemy import select
 
-from app.models import Decision, DecisionReview
+from app.models import DecisionReview
 from tests._helpers import auth, create_org, invite_and_accept, verified_user
 
 

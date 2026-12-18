@@ -1,10 +1,9 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.permissions import Role, can_invite_role
 from app.core.security import generate_opaque_token, hash_opaque_token
@@ -62,7 +61,7 @@ async def create_invitation(
             raise AppError("already_member", "User is already a member", status_code=409)
 
     token = generate_opaque_token(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)
+    expires_at = datetime.now(UTC) + timedelta(hours=expires_in_hours)
     invite = OrganizationInvite(
         organization_id=organization.id,
         email=email,
@@ -101,7 +100,7 @@ async def revoke_invitation(
         raise AppError("not_found", "Invitation not found", status_code=404)
     if invite.revoked_at:
         return
-    invite.revoked_at = datetime.now(timezone.utc)
+    invite.revoked_at = datetime.now(UTC)
     await record_audit(
         session, entity_type="organization_invite", entity_id=invite.id, actor_id=actor_id,
         action="inv.revoked", organization_id=organization_id,
@@ -119,7 +118,7 @@ async def preview_invitation(session: AsyncSession, token: str) -> tuple[Organiz
     ).scalar_one_or_none()
     if not invite:
         raise AppError("invalid_token", "Invalid invitation", status_code=400)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if invite.revoked_at:
         raise AppError("invite_revoked", "Invitation has been revoked", status_code=400)
     if invite.expires_at < now:
@@ -145,7 +144,7 @@ async def accept_invitation(session: AsyncSession, token: str, user: User) -> Or
     ).scalar_one_or_none()
     if not invite:
         raise AppError("invalid_token", "Invalid invitation", status_code=400)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if invite.revoked_at:
         raise AppError("invite_revoked", "Invitation has been revoked", status_code=400)
     if invite.expires_at < now:

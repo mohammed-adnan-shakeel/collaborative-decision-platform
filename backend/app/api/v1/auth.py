@@ -1,18 +1,17 @@
 import os
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.csrf import generate_csrf_token, verify_csrf_double_submit, verify_origin
 from app.core.errors import AppError
-from app.core.rate_limit import check_rate_limit
 from app.core.proxy import get_client_ip
+from app.core.rate_limit import check_rate_limit
 from app.core.security import (
     create_state_token,
     decode_state_token,
@@ -84,16 +83,16 @@ async def register(
     # Test-only: capture the OTP before hashing so E2E can verify
     if s.environment == "test" and os.getenv("CDAP_TEST_RETURN_OTP") == "true":
         svc = AuthService(session)
-        # Monkey-patch _issue_verification_otp to capture OTP
-        original = svc._issue_verification_otp
         async def wrapper(user):
             nonlocal otp_for_test
-            from datetime import datetime, timedelta, timezone
+            from datetime import datetime, timedelta
+
             from sqlalchemy import update as sqla_update
+
             from app.core.security import generate_otp, hash_otp
             from app.models import EmailVerificationToken
             from app.services.email.service import otp_email_body, send_email_with_retry
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             await session.execute(
                 sqla_update(EmailVerificationToken)
                 .where(EmailVerificationToken.user_id == user.id,
@@ -239,7 +238,7 @@ async def list_sessions(
         select(UserSession).where(
             UserSession.user_id == user.id,
             UserSession.revoked_at.is_(None),
-            UserSession.expires_at > datetime.now(timezone.utc),
+            UserSession.expires_at > datetime.now(UTC),
         )
     )
     return SessionListResponse(
@@ -261,7 +260,7 @@ async def revoke_session(
     ).scalar_one_or_none()
     if not target:
         raise AppError("not_found", "Session not found", status_code=404)
-    target.revoked_at = datetime.now(timezone.utc)
+    target.revoked_at = datetime.now(UTC)
     await record_audit(
         session, entity_type="user_session", entity_id=target.id,
         actor_id=user.id, action="session_revoked",
@@ -283,7 +282,7 @@ async def revoke_all_sessions(
             UserSession.revoked_at.is_(None),
             UserSession.id != current.id,
         )
-        .values(revoked_at=datetime.now(timezone.utc))
+        .values(revoked_at=datetime.now(UTC))
     )
     await record_audit(
         session, entity_type="user", entity_id=user.id, actor_id=user.id, action="all_sessions_revoked"
@@ -424,13 +423,9 @@ async def google_callback(
             raise AppError("account_disabled", "Account disabled", status_code=403)
     else:
         # No auto-merge: if email matches an existing user, require linking separately
+        # No auto-merge: if email matches an existing user, require linking separately
         existing = (
             await session.execute(select(User).where(func.lower(User.email) == email))
-        ).scalar_one_or_none() if False else None
-        # (Explicit check to prevent silent merge)
-        from sqlalchemy import func as _func
-        existing = (
-            await session.execute(select(User).where(_func.lower(User.email) == email))
         ).scalar_one_or_none()
         if existing:
             raise AppError(
@@ -438,7 +433,7 @@ async def google_callback(
                 status_code=409,
             )
         user = User(email=email, full_name=(claims.get("name") or email), is_email_verified=True,
-                    verified_at=datetime.now(timezone.utc))
+                    verified_at=datetime.now(UTC))
         session.add(user)
         await session.flush()
         session.add(

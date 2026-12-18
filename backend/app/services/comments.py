@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,7 +102,7 @@ async def update_comment(
 
     before = {"body": comment.body}
     comment.body = body_clean
-    comment.updated_at = datetime.now(timezone.utc)
+    comment.updated_at = datetime.now(UTC)
     await record_audit(
         session, entity_type="decision_comment", entity_id=comment.id,
         actor_id=ctx.user.id, action="comment.edited",
@@ -123,7 +123,7 @@ async def delete_comment(
     if comment.author_id != ctx.user.id and ctx.role != Role.OWNER:
         raise AppError("forbidden", "Only the author or an owner can delete a comment", status_code=403)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     comment.deleted_at = now
     comment.deleted_by = ctx.user.id
     await record_audit(

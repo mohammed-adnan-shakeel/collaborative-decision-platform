@@ -1,12 +1,12 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.permissions import Role
-from app.models import OrganizationMember, User
+from app.models import OrganizationMember
 from app.services.audit import record_audit
 
 
@@ -87,7 +87,7 @@ async def remove_member(
             raise AppError("last_owner", "Organization must retain at least one owner", status_code=409)
 
     target.status = "removed"
-    target.removed_at = datetime.now(timezone.utc)
+    target.removed_at = datetime.now(UTC)
     await record_audit(
         session, entity_type="organization_member", entity_id=target.id,
         actor_id=actor_id, action="member.removed", organization_id=organization_id,

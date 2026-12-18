@@ -11,7 +11,8 @@ All errors raised from this service occur before any change is committed.
 
 import uuid
 
-from sqlalchemy import select, select as sa_select
+from sqlalchemy import select
+from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError

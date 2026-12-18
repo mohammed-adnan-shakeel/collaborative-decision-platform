@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,7 @@ async def publish_decision(session: AsyncSession, ctx: OrgContext, decision_id: 
     if decision.is_public:
         raise AppError("already_public", "Decision is already public", status_code=409)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if not decision.public_slug:
         decision.public_slug = _generate_slug()
     decision.is_public = True
@@ -72,7 +72,7 @@ async def revoke_public(session: AsyncSession, ctx: OrgContext, decision_id: uui
         raise AppError("not_public", "Decision is not public", status_code=409)
 
     decision.is_public = False
-    decision.revoked_at = datetime.now(timezone.utc)
+    decision.revoked_at = datetime.now(UTC)
 
     await record_audit(
         session, entity_type="decision", entity_id=decision.id,

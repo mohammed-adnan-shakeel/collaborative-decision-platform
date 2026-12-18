@@ -1,4 +1,3 @@
-import pytest
 
 from app.core.permissions import Permission, Role, can, can_invite_role
 

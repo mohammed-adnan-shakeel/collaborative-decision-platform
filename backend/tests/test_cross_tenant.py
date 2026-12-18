@@ -1,7 +1,5 @@
 import re
 
-import pytest
-
 
 async def _verified(client, emails, email):
     await client.post("/api/v1/auth/register", json={
@@ -16,9 +14,6 @@ async def _verified(client, emails, email):
 async def test_cross_tenant_access_denied(client, emails):
     a = await _verified(client, emails, "ct-a@example.com")
     b = await _verified(client, emails, "ct-b@example.com")
-    org_a = (await client.post("/api/v1/organizations",
-                               headers={"authorization": f"Bearer {a}"},
-                               json={"name": "A", "slug": "cta"})).json()["id"]
     org_b = (await client.post("/api/v1/organizations",
                                headers={"authorization": f"Bearer {b}"},
                                json={"name": "B", "slug": "ctb"})).json()["id"]
@@ -44,9 +39,6 @@ async def test_cross_tenant_access_denied(client, emails):
 async def test_cannot_modify_other_org(client, emails):
     a = await _verified(client, emails, "cm-a@example.com")
     b = await _verified(client, emails, "cm-b@example.com")
-    org_a = (await client.post("/api/v1/organizations",
-                               headers={"authorization": f"Bearer {a}"},
-                               json={"name": "A", "slug": "cma"})).json()["id"]
     org_b = (await client.post("/api/v1/organizations",
                                headers={"authorization": f"Bearer {b}"},
                                json={"name": "B", "slug": "cmb"})).json()["id"]

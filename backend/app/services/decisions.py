@@ -1,18 +1,21 @@
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.decisions import validate_body_size, validate_tags
 from app.core.errors import AppError
 from app.core.permissions import Permission, can
-from app.domain.decisions import apply_transition
 from app.dependencies.organization import OrgContext
+from app.domain.decisions import apply_transition
 from app.models import (
-    Decision, DecisionTag, DecisionVersion, Organization, OrganizationSettings, User,
+    Decision,
+    DecisionTag,
+    DecisionVersion,
+    OrganizationSettings,
 )
 from app.services.audit import record_audit
 
@@ -217,7 +220,7 @@ async def update_draft(
     else:
         tags = await _load_tags(session, decision.id)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     decision.version_lock += 1
     decision.updated_at = now
 
@@ -249,7 +252,7 @@ async def soft_delete_draft(
     if not is_author and not can(ctx.role, Permission.EDIT_OTHERS_DRAFT, ctx.settings):
         raise AppError("forbidden", "You cannot delete this draft", status_code=403)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     decision.deleted_at = now
     decision.version_lock += 1
     decision.updated_at = now

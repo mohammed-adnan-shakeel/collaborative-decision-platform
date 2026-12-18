@@ -1,5 +1,6 @@
 import httpx
 import pytest
+
 from app.core.config import get_settings
 from app.services.email.resend import ResendEmailProvider
 

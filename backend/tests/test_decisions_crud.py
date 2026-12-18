@@ -1,7 +1,4 @@
-import pytest
 
-from app.core.errors import AppError
-from app.domain.decisions import apply_transition
 from tests._helpers import auth, create_org, invite_and_accept, verified_user
 
 
@@ -165,7 +162,7 @@ async def test_delete_draft_soft(client, emails):
 async def test_list_filters_and_sort(client, emails):
     token = await verified_user(client, emails, "ls@example.com")
     org_id = await create_org(client, token, "lso")
-    for i, (title, impact, tags) in enumerate([
+    for _i, (title, impact, tags) in enumerate([
         ("Alpha", "low", ["a"]),
         ("Beta", "high", ["b"]),
         ("Gamma", "medium", ["a", "b"]),

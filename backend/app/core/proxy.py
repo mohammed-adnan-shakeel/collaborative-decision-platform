@@ -6,6 +6,7 @@ XFF header when the peer is in the configured trusted-proxy list.
 """
 
 import ipaddress
+
 from starlette.requests import Request
 
 from app.core.config import get_settings

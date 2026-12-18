@@ -1,7 +1,7 @@
 import hashlib
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import dns.resolver
 from sqlalchemy import func, select, text
@@ -11,7 +11,11 @@ from app.core.domains import email_domain, is_consumer_domain, is_valid_domain, 
 from app.core.errors import AppError
 from app.core.security import generate_opaque_token
 from app.models import (
-    Organization, OrganizationDomainVerification, OrganizationMember, OrganizationSettings, User,
+    Organization,
+    OrganizationDomainVerification,
+    OrganizationMember,
+    OrganizationSettings,
+    User,
 )
 from app.services.audit import record_audit
 
@@ -68,7 +72,7 @@ async def create_challenge(
         raise AppError("domain_taken", "Domain is already verified by another organization", status_code=409)
 
     # Supersede prior pending challenges for the same org + domain
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await session.execute(
         text(
             "UPDATE organization_domain_verifications SET status='expired' "
@@ -112,7 +116,7 @@ async def verify_challenge(
         raise AppError("not_found", "Challenge not found", status_code=404)
     if challenge.status != "pending":
         raise AppError("invalid_state", "Challenge is not pending", status_code=400)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if challenge.expires_at < now:
         challenge.status = "expired"
         await session.commit()
@@ -145,7 +149,7 @@ async def verify_challenge(
     except Exception as exc:
         await session.rollback()
         logger.warning("domain_verify_conflict", extra={"error": str(exc)})
-        raise AppError("domain_taken", "Domain is already verified by another organization", status_code=409)
+        raise AppError("domain_taken", "Domain is already verified by another organization", status_code=409) from exc
     return challenge
 
 
@@ -224,7 +228,7 @@ async def scan_autojoin_for_user(session: AsyncSession, user: User) -> list[uuid
             existing.role = role
             existing.status = "active"
             existing.removed_at = None
-            existing.joined_at = datetime.now(timezone.utc)
+            existing.joined_at = datetime.now(UTC)
         else:
             session.add(OrganizationMember(
                 organization_id=org.id, user_id=user.id, role=role, status="active",

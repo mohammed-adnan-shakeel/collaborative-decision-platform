@@ -21,11 +21,6 @@ class DecisionCreateRequest(BaseModel):
 
 class DecisionUpdateRequest(BaseModel):
     expected_version: int = Field(ge=0)
-    title: str | None = Field(default=None, min_length=1)
-
-
-class DecisionUpdateRequest(BaseModel):
-    expected_version: int = Field(ge=0)
     title: str | None = Field(default=None, min_length=1, max_length=500)
     context_md: str | None = None
     options_md: str | None = None

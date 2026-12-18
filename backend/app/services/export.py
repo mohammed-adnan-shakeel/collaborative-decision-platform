@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +14,7 @@ from app.models import Decision, DecisionTag, DecisionVersion, User
 def _fmt_iso(dt: datetime | None) -> str:
     if not dt:
         return ""
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 async def _load_decision_for_export(
@@ -96,7 +96,7 @@ async def export_json(
 
     payload = {
         "schema_version": get_settings().export_schema_version,
-        "exported_at": _fmt_iso(datetime.now(timezone.utc)),
+        "exported_at": _fmt_iso(datetime.now(UTC)),
         "decision": {
             "id": str(decision.id),
             "organization_id": str(decision.organization_id),

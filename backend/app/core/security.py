@@ -3,7 +3,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -64,7 +64,7 @@ def verify_otp(otp: str, stored_hash: str) -> bool:
 
 def create_access_token(user_id: str, session_id: str, ttl_seconds: int | None = None) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ttl = ttl_seconds if ttl_seconds is not None else s.access_token_ttl_seconds
     payload = {
         "sub": user_id, "sid": session_id, "type": "access",
@@ -84,7 +84,7 @@ def decode_access_token(token: str) -> dict | None:
 
 def create_state_token(payload: dict, ttl_seconds: int = 600) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     full = {**payload, "type": "oauth_state", "iat": int(now.timestamp()),
             "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp())}
     return jwt.encode(full, s.jwt_secret, algorithm=s.jwt_algorithm)

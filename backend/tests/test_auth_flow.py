@@ -1,9 +1,5 @@
 import re
 
-import pytest
-
-from app.models import EmailVerificationToken, User, UserSession
-
 
 async def _register_and_verify(client, emails, email="alice@example.com", password="P@ssw0rd!"):
     r = await client.post("/api/v1/auth/register", json={

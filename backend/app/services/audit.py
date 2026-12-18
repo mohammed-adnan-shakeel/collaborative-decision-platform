@@ -2,8 +2,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.correlation import get_correlation_id
-from app.models import AuditLog
 from app.dependencies.organization import OrgContext
+from app.models import AuditLog
 
 
 async def record_audit(

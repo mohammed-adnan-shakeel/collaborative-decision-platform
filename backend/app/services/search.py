@@ -1,12 +1,11 @@
 import uuid
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.dependencies.organization import OrgContext
 from app.models import Decision, DecisionTag
-
 
 VALID_STATUSES = {"draft", "in_review", "accepted", "rejected", "superseded"}
 VALID_IMPACTS = {"low", "medium", "high", "critical"}

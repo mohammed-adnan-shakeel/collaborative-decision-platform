@@ -1,8 +1,6 @@
 import asyncio
 import re
 
-import pytest
-
 
 async def _verified(client, emails, email):
     await client.post("/api/v1/auth/register", json={

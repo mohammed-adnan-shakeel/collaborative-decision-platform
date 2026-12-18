@@ -1,4 +1,4 @@
-from tests._helpers import auth, create_org, invite_and_accept, verified_user
+from tests._helpers import auth, create_org, verified_user
 
 
 def _payload(**kw) -> dict:

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import Depends, Header
 from sqlalchemy import select
@@ -24,11 +24,11 @@ async def get_current_session(
         user_id = uuid.UUID(payload["sub"])
         session_id = uuid.UUID(payload["sid"])
     except (KeyError, ValueError, TypeError):
-        raise AppError("invalid_token", "Invalid token", status_code=401)
+        raise AppError("invalid_token", "Invalid token", status_code=401) from None
     sess = (
         await session.execute(select(UserSession).where(UserSession.id == session_id))
     ).scalar_one_or_none()
-    if not sess or sess.revoked_at or sess.expires_at < datetime.now(timezone.utc):
+    if not sess or sess.revoked_at or sess.expires_at < datetime.now(UTC):
         raise AppError("session_invalid", "Session invalid", status_code=401)
     user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user or user.status != "active":

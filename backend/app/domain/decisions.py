@@ -5,10 +5,10 @@ mutate `decision.status` directly.
 """
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.decisions import build_snapshot, snapshot_hash, validate_for_submission
@@ -123,7 +123,7 @@ async def apply_transition(
             status_code=409,
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     before = {"status": decision.status}
     tags = await _load_tags(session, decision.id)
 

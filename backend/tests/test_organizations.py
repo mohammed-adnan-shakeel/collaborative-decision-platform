@@ -1,10 +1,5 @@
 import re
 
-import pytest
-
-from app.core.permissions import Permission, Role, can
-from app.models import Organization, OrganizationMember
-
 
 async def _verified_user(client, emails, email):
     await client.post("/api/v1/auth/register", json={
@@ -36,7 +31,6 @@ async def test_unverified_user_cannot_create_org(client, emails):
     await client.post("/api/v1/auth/register", json={
         "email": "unv@example.com", "full_name": "U", "password": "P@ssw0rd!",
     })
-    r = await client.post("/api/v1/auth/login", json={"email": "unv@example.com", "password": "P@ssw0rd!"})
     # Can't log in yet, but let's just use register then try
     # Actually unverified login is blocked, so skip this specific path
     # Re-test by logging in as a verified user, then manually unverifying - not practical.

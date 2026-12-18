@@ -1,7 +1,5 @@
 import re
 
-from app.models import UserSession
-
 
 async def _register_and_verify(client, emails, email="r@example.com"):
     await client.post("/api/v1/auth/register", json={

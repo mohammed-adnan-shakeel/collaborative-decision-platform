@@ -1,6 +1,7 @@
 """Test-only endpoints. Every handler returns 404 unless CDAP_ENVIRONMENT=test."""
 
 from fastapi import APIRouter, HTTPException
+
 from app.core.config import get_settings
 from app.services.email import service as email_service
 from app.services.email.memory import MemoryEmailProvider

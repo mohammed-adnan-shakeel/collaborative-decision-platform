@@ -24,6 +24,6 @@ async def verify_turnstile(token: str | None, remote_ip: str | None = None) -> N
             data = resp.json()
     except Exception as exc:
         logger.error("turnstile_error", extra={"error": str(exc)})
-        raise AppError("turnstile_unreachable", "Turnstile verification unavailable", status_code=503)
+        raise AppError("turnstile_unreachable", "Turnstile verification unavailable", status_code=503) from exc
     if not data.get("success"):
         raise AppError("turnstile_invalid", "Turnstile verification failed", status_code=400)
