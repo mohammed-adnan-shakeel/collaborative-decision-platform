@@ -71,6 +71,7 @@ export function AccountPage() {
   });
 
   async function handleLinkGoogle() {
+    if (linkingGoogle) return;
     setLinkingGoogle(true);
     try {
       await api.auth.googleLinkStart();
