@@ -134,6 +134,12 @@ class ApiClient {
       this.request<MessageResponse>(`/auth/me/auth-methods/${provider}`, { method: 'DELETE' }),
     googleStartUrl: (mode: 'login' | 'link' = 'login') =>
       `${BASE}/auth/google/start?mode=${mode}`,
+    googleLinkStart: async (): Promise<void> => {
+      const data = await this.request<{ authorization_url: string }>(
+        '/auth/google/start?mode=link&format=json',
+      );
+      window.location.assign(data.authorization_url);
+    },
   };
 
   // ---------- Orgs ----------

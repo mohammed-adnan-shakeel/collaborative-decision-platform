@@ -3,9 +3,10 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
 
 from app.core.config import get_settings
 from app.core.csrf import generate_csrf_token, verify_csrf_double_submit, verify_origin
@@ -44,6 +45,12 @@ from app.services.turnstile import verify_turnstile
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+ALLOWED_OAUTH_MODES = {"login", "link"}
+OAUTH_STATE_COOKIE = "cdap_oauth_state"
+OAUTH_LINK_COOKIE = "cdap_oauth_link"
+
+class OAuthStartResponse(BaseModel):
+    authorization_url: str
 
 def _client_ip(request: Request) -> str:
     return get_client_ip(request)
@@ -69,6 +76,12 @@ def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(s.csrf_cookie_name, path="/")
 
 
+def _clear_oauth_cookies(response: Response) -> None:
+    s = get_settings()
+    response.delete_cookie(OAUTH_STATE_COOKIE, path="/api/v1/auth", domain=s.cookie_domain)
+    response.delete_cookie(OAUTH_LINK_COOKIE, path="/api/v1/auth", domain=s.cookie_domain)
+
+
 # ---------- Registration ----------
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(
@@ -83,6 +96,7 @@ async def register(
     # Test-only: capture the OTP before hashing so E2E can verify
     if s.environment == "test" and os.getenv("CDAP_TEST_RETURN_OTP") == "true":
         svc = AuthService(session)
+
         async def wrapper(user):
             nonlocal otp_for_test
             from datetime import datetime, timedelta
@@ -109,6 +123,7 @@ async def register(
             await session.flush()
             body, html = otp_email_body(otp)
             await send_email_with_retry(user.email, "Your CDAP verification code", body, html)
+
         svc._issue_verification_otp = wrapper  # type: ignore[assignment]
         try:
             await svc.register(payload.email, payload.full_name, payload.password)
@@ -310,7 +325,6 @@ async def list_auth_methods(
 async def remove_auth_method(
     provider: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
-    # Count usable methods after removal
     other_identities = (
         await session.execute(
             select(ExternalIdentity).where(
@@ -351,30 +365,62 @@ async def remove_auth_method(
 
 # ---------- Google OIDC ----------
 @router.get("/google/start")
-async def google_start(mode: str = "login"):
+async def google_start(
+    request: Request,
+    mode: str = "login",
+    format: str = "redirect",
+    session: AsyncSession = Depends(get_session),
+):
     s = get_settings()
     if not s.google_enabled:
         raise AppError("oauth_disabled", "Google authentication is disabled", status_code=400)
+    if mode not in ALLOWED_OAUTH_MODES:
+        raise AppError("oauth_mode_invalid", "Invalid OAuth mode", status_code=400)
+    if format not in {"redirect", "json"}:
+        raise AppError("oauth_format_invalid", "Invalid OAuth start format", status_code=400)
+
+    link_user_id: str | None = None
+    if mode == "link":
+        user, _ = await get_current_session(
+            authorization=request.headers.get("authorization"), session=session
+        )
+        if user.status != "active":
+            raise AppError("account_disabled", "Account disabled", status_code=403)
+        link_user_id = str(user.id)
+
     verifier, challenge = generate_pkce_pair()
     state_payload = {"mode": mode, "nonce": verifier[:16], "cv": verifier}
     state_token = create_state_token(state_payload)
     url = google_oidc.build_auth_url(state_token, challenge)
-    response = RedirectResponse(url=url, status_code=302)
+
+    response: Response
+    if format == "json":
+        response = JSONResponse(content={"authorization_url": url})
+    else:
+        response = RedirectResponse(url=url, status_code=302)
+
     response.set_cookie(
-        key="cdap_oauth_state", value=state_token, max_age=600,
+        key=OAUTH_STATE_COOKIE, value=state_token, max_age=600,
         httponly=True, secure=s.cookie_secure, samesite="lax", path="/api/v1/auth",
         domain=s.cookie_domain,
     )
+    if link_user_id:
+        link_token = create_state_token({"type": "oauth_link", "uid": link_user_id})
+        response.set_cookie(
+            key=OAUTH_LINK_COOKIE, value=link_token, max_age=600,
+            httponly=True, secure=s.cookie_secure, samesite="lax", path="/api/v1/auth",
+            domain=s.cookie_domain,
+        )
     return response
 
 
 @router.get("/google/callback")
 async def google_callback(
-    request: Request, response: Response, code: str, state: str,
+    request: Request, code: str, state: str,
     session: AsyncSession = Depends(get_session),
 ):
     s = get_settings()
-    cookie_state = request.cookies.get("cdap_oauth_state")
+    cookie_state = request.cookies.get(OAUTH_STATE_COOKIE)
     if not cookie_state or cookie_state != state:
         raise AppError("oauth_state_invalid", "Invalid OAuth state", status_code=400)
     decoded = decode_state_token(state)
@@ -389,7 +435,6 @@ async def google_callback(
     if not sub or not email:
         raise AppError("oauth_invalid", "Invalid ID token claims", status_code=400)
 
-    # Lookup by external identity first
     ident = (
         await session.execute(
             select(ExternalIdentity).where(
@@ -399,10 +444,19 @@ async def google_callback(
     ).scalar_one_or_none()
 
     if decoded.get("mode") == "link":
-        # Requires authenticated session
-        user, _ = await get_current_session(
-            authorization=request.headers.get("authorization"), session=session
-        )
+        link_cookie = request.cookies.get(OAUTH_LINK_COOKIE)
+        link_claims = decode_state_token(link_cookie) if link_cookie else None
+        if not link_claims or link_claims.get("type") != "oauth_link" or not link_claims.get("uid"):
+            raise AppError("oauth_link_invalid", "Missing or expired link session", status_code=401)
+        try:
+            link_uid = UUID(str(link_claims["uid"]))
+        except ValueError as exc:
+            raise AppError("oauth_link_invalid", "Invalid link session", status_code=401) from exc
+        user = (
+            await session.execute(select(User).where(User.id == link_uid))
+        ).scalar_one_or_none()
+        if not user or user.status != "active":
+            raise AppError("oauth_link_invalid", "Invalid link user", status_code=401)
         if ident and ident.user_id != user.id:
             raise AppError("oauth_conflict", "Google account already linked to another user", status_code=409)
         if ident and ident.user_id == user.id:
@@ -416,7 +470,11 @@ async def google_callback(
             session, entity_type="user", entity_id=user.id, actor_id=user.id, action="google_linked"
         )
         await session.commit()
-        return RedirectResponse(url=f"{s.frontend_origin}/settings/auth-methods?linked=ok", status_code=302)
+        redirect = RedirectResponse(
+            url=f"{s.frontend_origin}/settings/auth-methods?linked=ok", status_code=302
+        )
+        _clear_oauth_cookies(redirect)
+        return redirect
 
     # Login flow
     if ident:
@@ -424,8 +482,6 @@ async def google_callback(
         if user.status != "active":
             raise AppError("account_disabled", "Account disabled", status_code=403)
     else:
-        # No auto-merge: if email matches an existing user, require linking separately
-        # No auto-merge: if email matches an existing user, require linking separately
         existing = (
             await session.execute(select(User).where(func.lower(User.email) == email))
         ).scalar_one_or_none()
@@ -434,8 +490,10 @@ async def google_callback(
                 "account_exists", "An account with this email exists. Sign in first to link.",
                 status_code=409,
             )
-        user = User(email=email, full_name=(claims.get("name") or email), is_email_verified=True,
-                    verified_at=datetime.now(UTC))
+        user = User(
+            email=email, full_name=(claims.get("name") or email), is_email_verified=True,
+            verified_at=datetime.now(UTC),
+        )
         session.add(user)
         await session.flush()
         session.add(
@@ -456,5 +514,6 @@ async def google_callback(
     )
     await session.commit()
     redirect = RedirectResponse(url=f"{s.frontend_origin}/auth/complete", status_code=302)
+    _clear_oauth_cookies(redirect)
     _set_auth_cookies(redirect, refresh)
     return redirect
