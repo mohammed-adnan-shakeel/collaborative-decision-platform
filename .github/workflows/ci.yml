@@ -54,7 +54,7 @@ jobs:
           alembic downgrade base
           alembic upgrade head
       - run: ruff check .
-      - run: pytest -q --maxfail=1
+      - run: python -m pytest -q --maxfail=1
       - name: Production config smoke check
         run: |
           CDAP_ENVIRONMENT=production \
