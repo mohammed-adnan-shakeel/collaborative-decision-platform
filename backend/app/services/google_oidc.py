@@ -48,7 +48,7 @@ async def exchange_code(code: str, code_verifier: str) -> dict:
     return resp.json()
 
 
-async def validate_id_token(id_token: str) -> dict:
+async def validate_id_token(id_token: str, access_token: str | None = None) -> dict:
     s = get_settings()
     async with httpx.AsyncClient(timeout=10.0) as client:
         jwks = (await client.get(GOOGLE_JWKS_URL)).json()
@@ -65,6 +65,7 @@ async def validate_id_token(id_token: str) -> dict:
             id_token, key, algorithms=["RS256"],
             audience=s.google_client_id,
             issuer=["https://accounts.google.com", "accounts.google.com"],
+            access_token=access_token,
         )
     except JWTError as exc:
         raise AppError("oauth_invalid", f"Token validation failed: {exc}", status_code=400) from exc

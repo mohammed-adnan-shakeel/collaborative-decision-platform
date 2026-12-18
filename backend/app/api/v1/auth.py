@@ -381,7 +381,9 @@ async def google_callback(
     if not decoded:
         raise AppError("oauth_state_invalid", "Invalid OAuth state", status_code=400)
     tokens = await google_oidc.exchange_code(code, decoded["cv"])
-    claims = await google_oidc.validate_id_token(tokens["id_token"])
+    claims = await google_oidc.validate_id_token(
+        tokens["id_token"], access_token=tokens.get("access_token")
+    )
     sub = claims.get("sub")
     email = (claims.get("email") or "").strip().lower()
     if not sub or not email:

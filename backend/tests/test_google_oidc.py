@@ -12,7 +12,7 @@ async def test_google_callback_creates_user(client, emails, monkeypatch, db_sess
     async def fake_exchange(code, verifier):
         return {"id_token": "fake-jwt"}
 
-    async def fake_validate(id_token):
+    async def fake_validate(id_token, access_token=None):
         return {"sub": "google-sub-1", "email": "newg@example.com", "email_verified": True,
                 "name": "New Google User"}
 
@@ -40,7 +40,7 @@ async def test_google_callback_does_not_auto_merge(client, emails, monkeypatch):
     async def fake_exchange(code, verifier):
         return {"id_token": "fake"}
 
-    async def fake_validate(id_token):
+    async def fake_validate(id_token, access_token=None):
         return {"sub": "google-sub-merge", "email": "merge@example.com",
                 "email_verified": True, "name": "M"}
 
